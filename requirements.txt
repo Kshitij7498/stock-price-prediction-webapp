@@ -1,0 +1,10 @@
+streamlit
+pandas
+numpy
+yfinance
+scikit-learn
+tensorflow
+plotly
+matplotlib
+seaborn
+xgboost
