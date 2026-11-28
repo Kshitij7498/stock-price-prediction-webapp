@@ -1,8 +1,9 @@
-# app.py
+
 import streamlit as st
 import pandas as pd
 import numpy as np
 import yfinance as yf
+import textwrap
 from datetime import datetime, timedelta
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
@@ -28,10 +29,472 @@ except Exception:
 st.set_page_config(page_title="Stock Prediction Dashboard", layout="wide")
 st.title("📈 Stock Price & Trend Prediction")
 
+
+# ---------------- Stock Market Summary Cards ----------------
+
+st.markdown("""
+<style>
+.stock-card {
+    background: linear-gradient(145deg, #111827, #1e293b);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 18px;
+    padding: 20px;
+    margin-bottom: 18px;
+    min-height: 310px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    transition: all 0.25s ease;
+    color: #f8fafc;
+}
+
+.stock-card:hover {
+    transform: translateY(-5px);
+    border-color: #60a5fa;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.30);
+}
+
+.stock-card-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.stock-card-logo {
+    width: 46px;
+    height: 46px;
+    object-fit: contain;
+    border-radius: 12px;
+    padding: 5px;
+    background: #ffffff;
+}
+
+.stock-card-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #f8fafc;
+    margin-bottom: 3px;
+}
+
+.stock-card-symbol {
+    color: #94a3b8;
+    font-size: 0.85rem;
+}
+
+.stock-card-price-label {
+    color: #94a3b8;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 5px;
+}
+
+.stock-card-price {
+    font-size: 1.85rem;
+    font-weight: 750;
+    color: #ffffff;
+    margin-bottom: 8px;
+}
+
+.stock-card-change {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin-bottom: 18px;
+}
+
+.stock-card-change.positive {
+    color: #4ade80;
+    background: rgba(34, 197, 94, 0.12);
+}
+
+.stock-card-change.negative {
+    color: #f87171;
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.stock-card-change.neutral {
+    color: #cbd5e1;
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.stock-card-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.stock-card-stat {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(148, 163, 184, 0.10);
+    border-radius: 10px;
+    padding: 11px;
+}
+
+.stock-card-stat-label {
+    color: #94a3b8;
+    font-size: 0.72rem;
+    margin-bottom: 5px;
+}
+
+.stock-card-stat-value {
+    color: #e2e8f0;
+    font-size: 0.95rem;
+    font-weight: 650;
+}
+
+.stock-card-volume {
+    margin-top: 10px;
+    background: rgba(96, 165, 250, 0.08);
+    border: 1px solid rgba(96, 165, 250, 0.14);
+    border-radius: 10px;
+    padding: 11px;
+}
+
+.stock-card-volume .stock-card-stat-value {
+    color: #93c5fd;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
+# Company names, ticker symbols, and logos
+stock_symbols = {
+    "Google": {
+        "symbol": "GOOGL",
+        "logo": "https://www.google.com/s2/favicons?domain=google.com&sz=128"
+    },
+    "NVIDIA": {
+        "symbol": "NVDA",
+        "logo": "https://www.google.com/s2/favicons?domain=nvidia.com&sz=128"
+    },
+    "Tesla": {
+        "symbol": "TSLA",
+        "logo": "https://www.google.com/s2/favicons?domain=tesla.com&sz=128"
+    },
+    "Amazon": {
+        "symbol": "AMZN",
+        "logo": "https://www.google.com/s2/favicons?domain=amazon.com&sz=128"
+    },
+    "Apple": {
+        "symbol": "AAPL",
+        "logo": "https://www.google.com/s2/favicons?domain=apple.com&sz=128"
+    },
+    "TCS": {
+        "symbol": "TCS.NS",
+        "logo": "https://www.google.com/s2/favicons?domain=tcs.com&sz=128"
+    }
+}
+
+
+# Fetch stock data and cache it for 5 minutes
+@st.cache_data(ttl=300, show_spinner=False)
+def get_stock_summary(symbol):
+    try:
+        data = yf.Ticker(symbol).history(
+            period="1y",
+            interval="1d",
+            auto_adjust=False
+        )
+
+        data = data.dropna(subset=["Close"])
+
+        if len(data) < 2:
+            return None
+
+        latest = data.iloc[-1]
+        previous = data.iloc[-2]
+
+        current_price = float(latest["Close"])
+        previous_close = float(previous["Close"])
+
+        daily_change = current_price - previous_close
+
+        daily_change_pct = (
+            daily_change / previous_close * 100
+            if previous_close != 0
+            else 0
+        )
+
+        year_data = data.tail(252)
+
+        return {
+            "price": current_price,
+            "change": daily_change,
+            "change_pct": daily_change_pct,
+            "high": float(year_data["High"].max()),
+            "low": float(year_data["Low"].min()),
+            "volume": int(latest["Volume"])
+        }
+
+    except Exception:
+        return None
+
+
+# Format stock prices
+def format_stock_price(value, symbol):
+    if symbol == "TCS.NS":
+        return f"₹{value:,.2f}"
+
+    return f"${value:,.2f}"
+
+
+# Format trading volume
+def format_stock_volume(value):
+    if value >= 1_000_000_000:
+        return f"{value / 1_000_000_000:.2f}B"
+
+    elif value >= 1_000_000:
+        return f"{value / 1_000_000:.2f}M"
+
+    elif value >= 1_000:
+        return f"{value / 1_000:.2f}K"
+
+    return f"{value:,}"
+
+
+# Display the stock market overview
+st.subheader("📊 Stock Market Overview")
+
+st.caption(
+    "Latest available daily market data · Refreshes every 5 minutes"
+)
+
+stock_list = list(stock_symbols.items())
+
+
+# Display 3 cards in each row
+for row_start in range(0, len(stock_list), 3):
+
+    card_columns = st.columns(3)
+
+    for column, (company, company_info) in zip(
+        card_columns,
+        stock_list[row_start:row_start + 3]
+    ):
+
+        symbol = company_info["symbol"]
+        logo_url = company_info["logo"]
+
+        with column:
+
+            summary = get_stock_summary(symbol)
+
+            if summary is None:
+                st.warning(
+                    f"{company}: Market data currently unavailable."
+                )
+                continue
+
+            currency_symbol = "₹" if symbol == "TCS.NS" else "$"
+
+            price_text = format_stock_price(
+                summary["price"],
+                symbol
+            )
+
+            change = summary["change"]
+            change_pct = summary["change_pct"]
+
+            if change > 0:
+                change_class = "positive"
+                change_sign = "+"
+
+            elif change < 0:
+                change_class = "negative"
+                change_sign = "-"
+
+            else:
+                change_class = "neutral"
+                change_sign = ""
+
+            change_text = (
+                f"{change_sign}{currency_symbol}"
+                f"{abs(change):,.2f} "
+                f"({change_sign}{abs(change_pct):.2f}%)"
+            )
+
+            high_text = format_stock_price(
+                summary["high"],
+                symbol
+            )
+
+            low_text = format_stock_price(
+                summary["low"],
+                symbol
+            )
+
+            volume_text = format_stock_volume(
+                summary["volume"]
+            )
+
+
+            # Complete HTML for one stock card
+            card_html = f"""
+<div class="stock-card">
+
+    <div class="stock-card-header">
+
+        <img
+            src="{logo_url}"
+            class="stock-card-logo"
+            alt="{company} logo"
+        />
+
+        <div>
+            <div class="stock-card-title">
+                {company}
+            </div>
+
+            <div class="stock-card-symbol">
+                {symbol}
+            </div>
+        </div>
+
+    </div>
+
+    <div class="stock-card-price-label">
+        Current Price
+    </div>
+
+    <div class="stock-card-price">
+        {price_text}
+    </div>
+
+    <div class="stock-card-change {change_class}">
+        {change_text}
+    </div>
+
+    <div class="stock-card-stats">
+
+        <div class="stock-card-stat">
+            <div class="stock-card-stat-label">
+                52-Week High
+            </div>
+
+            <div class="stock-card-stat-value">
+                {high_text}
+            </div>
+        </div>
+
+        <div class="stock-card-stat">
+            <div class="stock-card-stat-label">
+                52-Week Low
+            </div>
+
+            <div class="stock-card-stat-value">
+                {low_text}
+            </div>
+        </div>
+
+    </div>
+
+    <div class="stock-card-volume">
+
+        <div class="stock-card-stat-label">
+            Trading Volume
+        </div>
+
+        <div class="stock-card-stat-value">
+            {volume_text}
+        </div>
+
+    </div>
+
+</div>
+"""
+
+            # Render the card as HTML, not as Python code
+            
+            st.html(card_html)
+                
+            
+            
+
+
+st.divider()
+
+# ---------------- End Stock Summary Cards ----------------
+
+
+
 # ---------------- Sidebar (Beginner UX) -------------
 st.sidebar.header("Inputs")
 
-ticker = st.sidebar.text_input("Ticker (e.g. AAPL, INFY)", value="AAPL", key="ticker_in")
+@st.cache_data(ttl=900, show_spinner=False)
+def search_companies(company_query: str):
+    """Search Yahoo Finance for companies matching a company name."""
+    query = company_query.strip()
+    if not query:
+        return []
+
+    try:
+        search_result = yf.Search(query, max_results=10, news_count=0)
+        quotes = getattr(search_result, "quotes", []) or []
+        matches = []
+
+        for quote in quotes:
+            symbol = quote.get("symbol")
+            name = quote.get("longname") or quote.get("shortname") or symbol
+            exchange = quote.get("exchange") or quote.get("exchDisp") or "Exchange"
+            quote_type = quote.get("quoteType", "")
+
+            if symbol and quote_type in ("", "EQUITY", "ETF"):
+                matches.append({
+                    "symbol": symbol,
+                    "name": name,
+                    "exchange": exchange,
+                })
+
+        return matches
+    except Exception:
+        return []
+
+
+company_query = st.sidebar.text_input(
+    "Search company by name",
+    placeholder="e.g. Toyota, Microsoft, Reliance",
+    key="company_search_query"
+)
+
+search_clicked = st.sidebar.button("Search Companies", key="company_search_button")
+
+if search_clicked:
+    if company_query.strip():
+        with st.sidebar.spinner("Searching companies..."):
+            st.session_state["company_search_results"] = search_companies(company_query)
+        st.session_state.pop("selected_company_option", None)
+    else:
+        st.sidebar.warning("Enter a company name to search.")
+
+company_results = st.session_state.get("company_search_results", [])
+
+if company_results:
+    company_labels = [
+        f'{item["name"]} — {item["symbol"]} ({item["exchange"]})'
+        for item in company_results
+    ]
+
+    selected_company_label = st.sidebar.selectbox(
+        "Select company and exchange",
+        company_labels,
+        key="selected_company_option"
+    )
+
+    selected_index = company_labels.index(selected_company_label)
+    selected_company = company_results[selected_index]
+    ticker = selected_company["symbol"]
+
+    st.sidebar.caption(f"Selected ticker: {ticker}")
+else:
+    ticker = st.sidebar.text_input(
+        "Or enter ticker manually",
+        value="AAPL",
+        help="Use this if company search doesn't find the listing.",
+        key="ticker_in"
+    )
+
 start_date = st.sidebar.date_input("Start date", pd.to_datetime("2020-01-01"), key="start_in")
 end_date = st.sidebar.date_input("End date", pd.Timestamp.today().date(), key="end_in")
 
@@ -681,293 +1144,13 @@ if run_button:
                         result_pred_price, result_pred_trend = np.nan, np.nan
                     df_for_display = df_extended.copy()
 
-        # ---------- Tabs: Prediction | Accuracy | Charts | Data | Download ----------
-        tab_pred, tab_acc, tab_charts, tab_data, tab_download = st.tabs(["Prediction", "Accuracy", "Charts", "Data", "Download"])
-
-        with tab_pred:
-            st.header("🔮 Prediction")
-            st.write(f"**Ticker:** {ticker}")
-            if trade_type == "Scalping / Intraday Trading":
-                st.write(f"**Requested timestamp:** `{target_date_display}` (Interval: {intraday_interval})")
-            else:
-                st.write(f"**Requested date:** `{target_date_display.date()}`")
-            st.write(f"**Price Model:** `{REGRESSOR_SELECTION}`")
-            if use_lstm_for_prediction:
-                st.caption("LSTM recursively forecasts closing prices from the latest 60 observations. Multi-step forecasts can accumulate error.")
-            st.write(f"**Trend Model:** `{CLASSIFIER_SELECTION if can_train_clf else 'N/A'}`")
-            
-            c1, c2 = st.columns(2)
-            c1.metric("Predicted Close Price", f"{result_pred_price:.2f}")
-            c2.metric("Predicted Trend", "📈 Up (1)" if result_pred_trend == 1 else "📉 Down (0)")
-            if REGRESSOR_SELECTION == "LSTM":
-                st.caption("The displayed price is the LSTM forecast. Trend is predicted by the selected trend model.")
-            else:
-                st.caption("Note: 'Ensemble' results are an average/vote of all selected model types.")
-            if use_lstm_for_prediction and 'lstm_future_forecast_df' in locals():
-                st.subheader("LSTM Future Forecast")
-                st.dataframe(lstm_future_forecast_df, use_container_width=True)
-
-        with tab_acc:
-            st.header("📊 Accuracy & Test Metrics")
-            st.markdown(f"#### Price Prediction ({traditional_regressor_selection if REGRESSOR_SELECTION == 'LSTM' else REGRESSOR_SELECTION}) on Test Set")
-            if REGRESSOR_SELECTION == "LSTM":
-                st.caption("Traditional model metrics are shown as a comparison; the main Prediction tab uses LSTM.")
-            if not np.isnan(rmse_test):
-                metric_col1, metric_col2 = st.columns(2)
-                metric_col1.metric("Model RMSE", f"{rmse_test:.4f}")
-                metric_col2.metric("Model MAPE", f"{mape_test:.2f}%")
-                st.caption("Metrics are calculated on the chronological holdout test set.")
-            else:
-                st.info("Not enough test data to compute regression metrics.")
-
-            st.markdown("#### Naive Baseline Comparison")
-            st.caption("Baseline prediction: next closing price = current closing price.")
-            if not np.isnan(baseline_rmse_test):
-                baseline_col1, baseline_col2 = st.columns(2)
-                baseline_col1.metric("Baseline RMSE", f"{baseline_rmse_test:.4f}")
-                baseline_col2.metric("Baseline MAPE", f"{baseline_mape_test:.2f}%")
-                if rmse_test < baseline_rmse_test:
-                    st.success("The selected ML model performs better than the naive baseline on RMSE.")
-                elif rmse_test > baseline_rmse_test:
-                    st.warning("The naive baseline performs better than the selected ML model on RMSE.")
-                else:
-                    st.info("The selected ML model and naive baseline have equal RMSE.")
-            else:
-                st.info("Baseline metrics could not be calculated for this test set.")
-                
-
-            
-            st.markdown("#### LSTM Time-Series Model")
-
-            if not np.isnan(lstm_rmse_test):
-                lstm_col1, lstm_col2 = st.columns(2)
-                lstm_col1.metric("LSTM RMSE", f"{lstm_rmse_test:.4f}")
-                lstm_col2.metric("LSTM MAPE", f"{lstm_mape_test:.2f}%")
-
-                if lstm_rmse_test < rmse_test:
-                    st.success(
-                        "LSTM achieved lower RMSE than the selected "
-                        "traditional ML model on this test set."
-                    )
-                elif lstm_rmse_test > rmse_test:
-                    st.info(
-                        "The selected traditional ML model achieved "
-                        "lower RMSE than LSTM on this test set."
-                    )
-                else:
-                    st.info("Both models achieved equal RMSE.")
-            else:
-                st.info(
-                    "LSTM metrics are unavailable. Check the training "
-                    "message above or use a longer historical date range."
-                )
-
-            if not lstm_comparison_df.empty:
-                st.markdown("#### Same-Test-Date Comparison")
-                st.caption(
-                    "Each row compares the naive baseline and LSTM on the same "
-                    "forecast origin and next-close target."
-                )
-                st.dataframe(
-                    lstm_comparison_df,
-                    use_container_width=True,
-                    hide_index=True
-                )
-                st.download_button(
-                    "Download same-date LSTM vs baseline comparison (CSV)",
-                    data=lstm_comparison_df.to_csv(index=False).encode("utf-8"),
-                    file_name=f"{ticker.lower()}_lstm_baseline_test_comparison.csv",
-                    mime="text/csv"
-                )
-
-            st.markdown(f"#### Trend Prediction ({CLASSIFIER_SELECTION}) on Test Set")
-            if can_train_clf and acc_test is not None:
-                st.write(f"- **Trend Accuracy:** **{acc_test*100:.2f}%**")
-                try:
-                    cm = confusion_matrix(y_test_trend, preds_trend_test)
-                    cm_df = pd.DataFrame(cm, index=["Actual Down(0)","Actual Up(1)"], columns=["Pred Down(0)","Pred Up(1)"])
-                    st.write("Confusion matrix (test):")
-                    st.dataframe(cm_df)
-                except Exception:
-                    st.info("Confusion matrix calculation failed.")
-            else:
-                st.info("Trend classifier not trained or not enough test data.")
-
-        with tab_charts:
-            st.header("📈 Charts")
-            st.subheader("Candlestick + Moving Averages")
-            fig = go.Figure(data=[go.Candlestick(x=df_for_display.index,
-                                    open=df_for_display['Open'],
-                                    high=df_for_display['High'],
-                                    low=df_for_display['Low'],
-                                    close=df_for_display['Close'],
-                                    name='Price')])
-            for w in ma_choices:
-                col = f"MA{w}"
-                if col in df_for_display.columns:
-                    fig.add_trace(go.Scatter(x=df_for_display.index, y=df_for_display[col], mode='lines', name=col))
-            
-            # Highlight future predictions in the chart.
-            if use_lstm_for_prediction and lstm_future_forecast_df is not None:
-                fig.add_trace(go.Scatter(
-                    x=lstm_future_forecast_df.index,
-                    y=lstm_future_forecast_df["Predicted_Close"],
-                    mode="markers+lines",
-                    name="LSTM Forecast",
-                    line=dict(dash="dot", width=2),
-                    marker=dict(symbol="circle", size=5, color="orange")
-                ))
-            elif trade_type != "Scalping / Intraday Trading" and 'df_extended' in locals():
-                prediction_index = df_extended.index[len(df)-1:]
-                fig.add_trace(go.Scatter(
-                    x=prediction_index,
-                    y=df_extended.loc[prediction_index, 'Close'],
-                    mode='markers+lines',
-                    name='Forecasted Price',
-                    line=dict(dash='dot', width=2),
-                    marker=dict(symbol='circle', size=5, color='orange')
-                ))
-            
-            fig.update_layout(xaxis_rangeslider_visible=True, height=650)
-            plotly_config = {"displayModeBar": True, "scrollZoom": True}
-            st.plotly_chart(fig, use_container_width=True, config=plotly_config)
-
-            st.subheader("Predicted vs Actual (Test set)")
-            if 'preds_price_test' in locals() and len(preds_price_test) > 0:
-                fig2 = go.Figure()
-                fig2.add_trace(go.Scatter(x=y_test_price.index, y=y_test_price, mode='lines', name='Actual Price'))
-                fig2.add_trace(go.Scatter(x=y_test_price.index, y=preds_price_test, mode='lines', name='Predicted Price'))
-                fig2.update_layout(height=420)
-                st.plotly_chart(fig2, use_container_width=True, config=plotly_config)
-            else:
-                st.info("No test predictions to plot (not enough data).")
-
-        # ---------- Exploratory Data Analysis ----------
-        st.subheader("Exploratory Data Analysis")
-
-        # Use historical processed data for analysis (not recursive forecast rows)
-        eda_df = df.copy()
-
-        # Summary statistics for core market columns
-        st.markdown("#### Statistical Summary")
-        summary_columns = [
-            col for col in ["Open", "High", "Low", "Close", "Adj close", "Volume"]
-            if col in eda_df.columns
-        ]
-        if summary_columns:
-            st.dataframe(
-                eda_df[summary_columns].describe().round(2),
-                use_container_width=True
-            )
-        else:
-            st.info("No standard OHLCV columns are available for summary statistics.")
-
-        # Daily / intraday returns and rolling volatility
-        if "Return" not in eda_df.columns:
-            eda_df["Return"] = eda_df["Close"].pct_change()
-
-        eda_df["Rolling_Volatility"] = (
-            eda_df["Return"].rolling(window=20).std()
-        )
-
-        st.markdown("#### Closing Price & Rolling Volatility")
-        fig_eda, ax = plt.subplots(figsize=(12, 4))
-        ax.plot(eda_df.index, eda_df["Close"], label="Close Price")
-        ax.set_title(f"{ticker} Closing Price")
-        ax.set_xlabel("Date / Time")
-        ax.set_ylabel("Price")
-        ax.grid(True, alpha=0.3)
-        ax.legend()
-        fig_eda.tight_layout()
-        st.pyplot(fig_eda, use_container_width=True)
-        plt.close(fig_eda)
-
-        fig_vol, ax = plt.subplots(figsize=(12, 4))
-        ax.plot(
-            eda_df.index,
-            eda_df["Rolling_Volatility"],
-            label="20-period Rolling Volatility"
-        )
-        ax.set_title("Rolling Volatility")
-        ax.set_xlabel("Date / Time")
-        ax.set_ylabel("Volatility (standard deviation of returns)")
-        ax.grid(True, alpha=0.3)
-        ax.legend()
-        fig_vol.tight_layout()
-        st.pyplot(fig_vol, use_container_width=True)
-        plt.close(fig_vol)
-
-        st.markdown("#### Return Distribution")
-        returns = eda_df["Return"].replace([np.inf, -np.inf], np.nan).dropna()
-        if not returns.empty:
-            fig_returns, ax = plt.subplots(figsize=(10, 4))
-            ax.hist(returns, bins=40, edgecolor="black")
-            ax.set_title("Distribution of Returns")
-            ax.set_xlabel("Return")
-            ax.set_ylabel("Frequency")
-            ax.grid(True, alpha=0.25)
-            fig_returns.tight_layout()
-            st.pyplot(fig_returns, use_container_width=True)
-            plt.close(fig_returns)
-        else:
-            st.info("Not enough return data to plot the distribution.")
-
-        st.markdown("#### Feature Correlation Heatmap")
-        correlation_columns = [
-            col for col in ["Open", "High", "Low", "Close", "Volume", "Return", "RSI"]
-            if col in eda_df.columns
-        ]
-        correlation_columns += [
-            col for col in eda_df.columns
-            if col.startswith("MA") and col not in correlation_columns
-        ]
-        correlation_data = eda_df[correlation_columns].select_dtypes(include=np.number)
-
-        if len(correlation_data.columns) >= 2:
-            correlation = correlation_data.corr()
-            fig_corr, ax = plt.subplots(
-                figsize=(max(8, len(correlation.columns) * 0.8), 6)
-            )
-            sns.heatmap(
-                correlation,
-                annot=True,
-                cmap="coolwarm",
-                fmt=".2f",
-                linewidths=0.4,
-                ax=ax
-            )
-            ax.set_title("Correlation Between Market Features")
-            fig_corr.tight_layout()
-            st.pyplot(fig_corr, use_container_width=True)
-            plt.close(fig_corr)
-        else:
-            st.info("At least two numeric features are required for correlation analysis.")
-
-        with tab_data:
-            st.header("📄 Processed Data")
-            st.dataframe(df_for_display.tail(50))
-
-        with tab_download:
-            st.header("📥 Download")
-            csv1 = df_for_display.to_csv().encode("utf-8")
-            st.download_button("Download processed data (CSV)", csv1, f"{ticker}_processed.csv", "text/csv")
-
-            if use_lstm_for_prediction and lstm_future_forecast_df is not None:
-                forecast_csv = lstm_future_forecast_df.to_csv().encode("utf-8")
-                st.download_button(
-                    "Download LSTM forecast (CSV)",
-                    forecast_csv,
-                    f"{ticker}_lstm_forecast.csv",
-                    "text/csv"
-                )
-            
-            try:
-                preds_table = pd.DataFrame({
-                    "Date": y_test_price.index,
-                    "Actual_Price": y_test_price.values,
-                    "Predicted_Price": preds_price_test
-                }).set_index("Date")
-                csv2 = preds_table.to_csv().encode("utf-8")
-                st.download_button("Download test predictions (CSV)", csv2, f"{ticker}_predictions_test.csv", "text/csv")
-            except Exception:
-                st.info("No test predictions available for download.")
+                # Save the completed prediction results and open the separate analysis page.
+        _prediction_locals = locals()
+        _analysis_keys = ['ticker', 'trade_type', 'target_date_display', 'intraday_interval', 'REGRESSOR_SELECTION', 'use_lstm_for_prediction', 'result_pred_price', 'result_pred_trend', 'lstm_future_forecast_df', 'CLASSIFIER_SELECTION', 'can_train_clf', 'traditional_regressor_selection', 'rmse_test', 'mape_test', 'baseline_rmse_test', 'baseline_mape_test', 'lstm_rmse_test', 'lstm_mape_test', 'lstm_comparison_df', 'y_test_trend', 'acc_test', 'preds_trend_test', 'y_test_price', 'df_for_display', 'ma_choices', 'df_extended', 'df', 'preds_price_test']
+        st.session_state["analysis_results"] = {
+            key: _prediction_locals[key]
+            for key in _analysis_keys
+            if key in _prediction_locals
+        }
+        st.switch_page("pages/1_Stock_Analysis.py")
+        st.stop()
